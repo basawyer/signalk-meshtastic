@@ -101,25 +101,69 @@ function paginate(text) {
   return chunks.map((chunk, index) => `${chunk} (${index + 1}/${total})`);
 }
 
+// Routing errors that mean "no mesh ACK heard" rather than "radio refused to send".
+// @meshtastic/core always awaits a routing ACK via its queue, even when wantAck is
+// false — broadcasts often never get one (especially with CLIENT_MUTE neighbors).
+const BENIGN_BROADCAST_ERRORS = new Set([
+  3, // TIMEOUT
+  5, // MAX_RETRANSMIT
+]);
+
+function routingErrorLabel(error) {
+  if (error === 3) return 'TIMEOUT';
+  if (error === 5) return 'MAX_RETRANSMIT';
+  if (Number.isInteger(error)) return `routing error ${error}`;
+  return undefined;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+// Broadcast text on a channel without blocking on mesh ACK.
+// The library still waits internally for an ACK; we only wait long enough for
+// the packet to be written to the device (~processQueue), then move on.
+async function sendChannelBroadcast(device, app, text, channel, label = 'Broadcast') {
+  if (app && app.debug) {
+    app.debug(`${label} -> broadcast channel ${channel}`);
+  }
+  const pending = device.sendText(text, 'broadcast', false, channel);
+  pending.catch((e) => {
+    const code = e && e.error;
+    if (BENIGN_BROADCAST_ERRORS.has(code)) {
+      if (app && app.debug) {
+        app.debug(`${label}: no mesh ACK (${routingErrorLabel(code)}); packet was still handed to the radio`);
+      }
+      return;
+    }
+    const reason = (e && e.message) || routingErrorLabel(code);
+    if (app && app.debug) {
+      app.debug(`${label} send failed${reason ? `: ${reason}` : ''}`);
+    } else if (app && app.error) {
+      app.error(`${label} send failed${reason ? `: ${reason}` : ''}`);
+    }
+  });
+  await Promise.race([
+    pending.then(() => {}).catch(() => {}),
+    sleep(750),
+  ]);
+}
+
 // Send one or more pages as channel broadcasts, one at a time so they arrive
-// in order. wantAck is false: broadcast ACKs need a neighbor rebroadcast and
-// often fail with MAX_RETRANSMIT (especially with CLIENT_MUTE nodes) even when
-// the text was delivered.
+// in order. Does not wait for mesh ACK (see sendChannelBroadcast).
 async function sendReply(device, app, pages, destination, channel) {
   for (let i = 0; i < pages.length; i += 1) {
-    try {
-      if (app && app.debug) {
-        app.debug(`Ask reply page ${i + 1}/${pages.length} -> ${destination} channel ${channel}`);
-      }
-      // eslint-disable-next-line no-await-in-loop
-      await device.sendText(pages[i], destination, false, channel);
-    } catch (e) {
-      const reason = (e && e.message)
-        || (e && Number.isInteger(e.error) ? `routing error ${e.error}` : undefined);
-      if (app && app.debug) {
-        app.debug(`Ask reply page ${i + 1}/${pages.length} send failed${reason ? `: ${reason}` : ''}`);
-      }
-    }
+    // destination is always 'broadcast' for channel-only replies
+    // eslint-disable-next-line no-await-in-loop
+    await sendChannelBroadcast(
+      device,
+      app,
+      pages[i],
+      channel,
+      `Ask reply page ${i + 1}/${pages.length}`,
+    );
   }
 }
 
@@ -129,4 +173,5 @@ module.exports = {
   replyChannel,
   paginate,
   sendReply,
+  sendChannelBroadcast,
 };

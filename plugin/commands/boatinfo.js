@@ -1,3 +1,5 @@
+const { sendChannelBroadcast } = require('./askHelpers');
+
 const KNOTS_PER_MS = 1.94384;
 
 function readValue(app, path) {
@@ -24,24 +26,6 @@ function radiansToDegrees(value) {
   }
   const degrees = value * (180 / Math.PI);
   return Math.round((((degrees % 360) + 360) % 360));
-}
-
-// Channel replies are broadcasts. wantAck is false because broadcast ACKs need
-// a neighbor rebroadcast and often fail with MAX_RETRANSMIT (especially with
-// CLIENT_MUTE nodes) even when the text was delivered.
-async function sendReply(device, app, text, destination, channel) {
-  try {
-    if (app && app.debug) {
-      app.debug(`Boat info reply -> ${destination} channel ${channel}`);
-    }
-    await device.sendText(text, destination, false, channel);
-  } catch (e) {
-    const reason = (e && e.message)
-      || (e && Number.isInteger(e.error) ? `routing error ${e.error}` : undefined);
-    if (app && app.debug) {
-      app.debug(`Boat info reply send failed${reason ? `: ${reason}` : ''}`);
-    }
-  }
 }
 
 function buildStatus(app, settings) {
@@ -107,6 +91,6 @@ module.exports = {
   handle: (msg, settings, device, app) => {
     const status = buildStatus(app, settings);
     const channel = Number.isInteger(msg.channel) ? msg.channel : 0;
-    return sendReply(device, app, status, 'broadcast', channel);
+    return sendChannelBroadcast(device, app, status, channel, 'Boat info reply');
   },
 };

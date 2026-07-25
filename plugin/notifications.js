@@ -1,6 +1,8 @@
 // How long an alarm may stay active before we send a reminder notification
 const reminderMs = 5 * 60 * 1000;
 
+const { sendChannelBroadcast } = require('./commands/askHelpers');
+
 // Decides what (if anything) we should transmit for a given notification delta.
 // Returns { kind: 'alert' | 'clear' | null, message }.
 //
@@ -91,10 +93,8 @@ function deliver(kind, message, method, settings, device, app) {
     ? settings.device.channel
     : 1;
 
-  // Broadcast on the configured channel. wantAck is false: broadcast ACKs are
-  // unreliable (MAX_RETRANSMIT) and alerts should still go out as fire-and-forget.
-  return device.sendText(text, 'broadcast', false, channel)
-    .catch((e) => app.error(`Failed to send alert: ${e.message}`));
+  // Broadcast on the configured channel without waiting on mesh ACK.
+  return sendChannelBroadcast(device, app, text, channel, 'Alert');
 }
 
 function sendNotification(path, value, episodes, settings, device, app) {
