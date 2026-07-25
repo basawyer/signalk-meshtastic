@@ -1,5 +1,6 @@
 exports.ping = require('./ping');
 exports.boatinfo = require('./boatinfo');
+exports.askLocal = require('./askLocal');
 exports.ask = require('./ask');
 
 exports.help = {

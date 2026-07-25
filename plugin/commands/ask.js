@@ -1,140 +1,34 @@
 const { randomUUID } = require('node:crypto');
 
-// Maximum size of a single Meshtastic text message we send.
-const MAX_MESSAGE_BYTES = 200;
-// Bytes reserved on each page for the " (i/n)" pagination marker.
-const MARKER_RESERVE_BYTES = 8;
-// Bytes of the ellipsis appended when the answer is truncated past MAX_PAGES.
-const ELLIPSIS = '…';
-const ELLIPSIS_BYTES = Buffer.byteLength(ELLIPSIS, 'utf8');
-// Cap on how many messages a single answer may span, to avoid flooding the mesh.
-const MAX_PAGES = 5;
+const {
+  paginate,
+  sendReply,
+  replyDestination,
+} = require('./askHelpers');
+const { fallbackFromAskEnabled, askKiwix } = require('../kiwixLlm');
+
 const DEFAULT_MODEL = 'claude-haiku-4-5';
 const API_URL = 'https://api.anthropic.com/v1/messages';
 // Fallback title when Claude returns coordinates but no usable name.
 const FALLBACK_NOTE_TITLE = 'Ask note';
 
-const regex = /^ask\s+(.+)/i;
-
-function replyDestination(message) {
-  if (message.type === 'direct') {
-    return message.from;
-  }
-  return 'broadcast';
-}
-
-function byteLength(str) {
-  return Buffer.byteLength(str, 'utf8');
-}
-
-// Truncate a string to at most maxBytes UTF-8 bytes without leaving a
-// partially-encoded multi-byte character at the end.
-function truncateToBytes(str, maxBytes) {
-  const buffer = Buffer.from(str, 'utf8');
-  if (buffer.length <= maxBytes) {
-    return str;
-  }
-  let end = maxBytes;
-  // Back off if we landed in the middle of a multi-byte sequence.
-  // UTF-8 continuation bytes fall in the range 0x80-0xBF.
-  while (end > 0 && buffer[end] >= 0x80 && buffer[end] <= 0xbf) {
-    end -= 1;
-  }
-  return buffer.toString('utf8', 0, end);
-}
-
-// Split text into chunks no larger than maxBytes UTF-8 bytes, preferring to
-// break on word boundaries and only hard-splitting words that are themselves
-// too long to fit in a single chunk.
-function splitIntoChunks(text, maxBytes) {
-  const words = text.split(/\s+/).filter(Boolean);
-  const chunks = [];
-  let current = '';
-
-  const flush = () => {
-    if (current) {
-      chunks.push(current);
-      current = '';
-    }
-  };
-
-  words.forEach((word) => {
-    const candidate = current ? `${current} ${word}` : word;
-    if (byteLength(candidate) <= maxBytes) {
-      current = candidate;
-      return;
-    }
-    flush();
-    if (byteLength(word) <= maxBytes) {
-      current = word;
-      return;
-    }
-    // A single word longer than a whole chunk: hard-split it by bytes.
-    let rest = word;
-    while (byteLength(rest) > maxBytes) {
-      const head = truncateToBytes(rest, maxBytes);
-      chunks.push(head);
-      rest = rest.slice(head.length);
-    }
-    current = rest;
-  });
-
-  flush();
-  return chunks;
-}
-
-// Turn an answer into an ordered list of message strings, each <= MAX_MESSAGE_BYTES.
-// Answers that fit in one message are returned unmarked; longer answers are
-// paginated with a " (i/n)" suffix and truncated with an ellipsis past MAX_PAGES.
-function paginate(text) {
-  if (byteLength(text) <= MAX_MESSAGE_BYTES) {
-    return [text];
-  }
-
-  const contentBudget = MAX_MESSAGE_BYTES - MARKER_RESERVE_BYTES;
-  let chunks = splitIntoChunks(text, contentBudget);
-
-  if (chunks.length > MAX_PAGES) {
-    chunks = chunks.slice(0, MAX_PAGES);
-    const last = chunks[MAX_PAGES - 1];
-    chunks[MAX_PAGES - 1] = truncateToBytes(last, contentBudget - ELLIPSIS_BYTES) + ELLIPSIS;
-  }
-
-  const total = chunks.length;
-  return chunks.map((chunk, index) => `${chunk} (${index + 1}/${total})`);
-}
-
-// Send one or more pages, one at a time so they arrive in order. Broadcast
-// replies on the mesh are not reliably ACKed, so a send that never gets an ACK
-// is treated as best-effort (logged, not thrown) rather than failing the whole
-// command — mirroring how alert broadcasts are handled.
-async function sendReply(device, app, pages, destination, channel) {
-  for (let i = 0; i < pages.length; i += 1) {
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      await device.sendText(pages[i], destination, true, channel);
-    } catch (e) {
-      const reason = (e && e.message)
-        || (e && Number.isInteger(e.error) ? `routing error ${e.error}` : undefined);
-      if (app && app.debug) {
-        app.debug(`Ask reply page ${i + 1}/${pages.length} not acked${reason ? `: ${reason}` : ''}`);
-      }
-    }
-  }
-}
+// Match "Ask <question>" but not "Ask local <question>" (handled by askLocal).
+const regex = /^ask\s+(?!local\b)(.+)/i;
 
 function buildPrompt(question) {
   return 'You are answering a question relayed over a low-bandwidth radio mesh '
     + 'network. Respond with a single minified JSON object and nothing else: no '
     + 'markdown, no code fences, and no text outside the JSON. The JSON must have '
     + 'an "answer" field containing a concise, plain-text answer to the question '
-    + '(no formatting, get straight to the point). If the answer refers to a '
-    + 'specific geographic location (a place, city, port, landmark, etc.), also '
-    + 'include a short "name" field for that location (suitable as a map label), '
-    + 'plus numeric "latitude" and "longitude" fields with that location\'s '
-    + 'coordinates in decimal degrees (latitude between -90 and 90, longitude '
-    + 'between -180 and 180). If there is no specific location, omit name, '
-    + `latitude, and longitude. Question: ${question}`;
+    + '(no formatting, get straight to the point). If you cannot answer from your '
+    + 'knowledge (or would only be guessing), set "unknown" to true and put a short '
+    + 'explanation in "answer". If the answer refers to a specific geographic '
+    + 'location (a place, city, port, landmark, etc.), also include a short "name" '
+    + 'field for that location (suitable as a map label), plus numeric "latitude" '
+    + 'and "longitude" fields with that location\'s coordinates in decimal degrees '
+    + '(latitude between -90 and 90, longitude between -180 and 180). If there is '
+    + 'no specific location, omit name, latitude, and longitude. '
+    + `Question: ${question}`;
 }
 
 // Best-effort JSON extraction: parse the whole string, or fall back to the
@@ -161,6 +55,21 @@ function validCoordinate(latitude, longitude) {
     && Number.isFinite(longitude)
     && latitude >= -90 && latitude <= 90
     && longitude >= -180 && longitude <= 180;
+}
+
+function looksLikeUnknownAnswer(answer) {
+  return /\b(i don'?t know|i do not know|i'?m not sure|unable to (answer|determine|find)|cannot (answer|determine|find)|can'?t (answer|determine|find)|no (information|data) (available|found)|insufficient (information|data)|not enough (information|data))\b/i
+    .test(answer || '');
+}
+
+function shouldFallbackToKiwix(response) {
+  if (!response) {
+    return true;
+  }
+  if (response.unknown === true) {
+    return true;
+  }
+  return looksLikeUnknownAnswer(response.answer);
 }
 
 async function askClaudeWithLocationInMind(question, apiKey, model) {
@@ -212,6 +121,9 @@ async function askClaudeWithLocationInMind(question, apiKey, model) {
   }
 
   const result = { answer: parsed.answer.replace(/\s+/g, ' ').trim() };
+  if (parsed.unknown === true) {
+    result.unknown = true;
+  }
   const latitude = Number(parsed.latitude);
   const longitude = Number(parsed.longitude);
   if (validCoordinate(latitude, longitude)) {
@@ -248,6 +160,32 @@ async function addNote(app, title, answer, latitude, longitude) {
   }
 }
 
+async function replyWithKiwixFallback(question, settings, device, app, destination, channel) {
+  await sendReply(
+    device,
+    app,
+    ['Claude failed, please wait for an offline answer'],
+    destination,
+    channel,
+  );
+
+  try {
+    const answer = await askKiwix(question, settings, app);
+    return sendReply(device, app, paginate(answer), destination, channel);
+  } catch (err) {
+    if (app && app.error) {
+      app.error(`Ask Kiwix fallback failed: ${err.message}`);
+    }
+    return sendReply(
+      device,
+      app,
+      ['Unable to reach offline assistant right now'],
+      destination,
+      channel,
+    );
+  }
+}
+
 module.exports = {
   example: 'Ask <question>',
   // Only accept on the configured channel, never in direct messages, so that
@@ -261,8 +199,19 @@ module.exports = {
     const apiKey = askSettings.anthropic_api_key;
     const model = askSettings.model;
     const addNotes = askSettings.add_notes === true;
+    const canFallback = fallbackFromAskEnabled(settings);
 
     if (!apiKey) {
+      if (canFallback) {
+        return replyWithKiwixFallback(
+          question,
+          settings,
+          device,
+          app,
+          destination,
+          msg.channel,
+        );
+      }
       return sendReply(device, app, ['Ask is not configured (missing Claude API key)'], destination, msg.channel);
     }
 
@@ -273,7 +222,31 @@ module.exports = {
       if (app && app.error) {
         app.error(`Ask command failed: ${err.message}`);
       }
+      if (canFallback) {
+        return replyWithKiwixFallback(
+          question,
+          settings,
+          device,
+          app,
+          destination,
+          msg.channel,
+        );
+      }
       return sendReply(device, app, ['Unable to reach Claude right now'], destination, msg.channel);
+    }
+
+    if (canFallback && shouldFallbackToKiwix(response)) {
+      if (app && app.debug) {
+        app.debug('Ask: Claude did not know the answer, falling back to Kiwix LLM');
+      }
+      return replyWithKiwixFallback(
+        question,
+        settings,
+        device,
+        app,
+        destination,
+        msg.channel,
+      );
     }
 
     let { answer } = response;

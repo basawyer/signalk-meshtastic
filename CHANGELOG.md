@@ -7,11 +7,13 @@
 - `boat_info.battery` setting to pick which `electrical.batteries.<id>` instance the `Boat info` reply reports
 - `Ask <question>` text command: forward the question to Claude and reply with a succinct plain-text answer, paginated across multiple messages (each <= 200 bytes, with `(i/n)` markers) when the answer is longer, up to a 5-message cap. Claude returns structured JSON; when the answer references a specific location, a note is stored in Signal K (via the Resources API) with a short location `name` as the title, the answer as the description, and the coordinates as the position — the reply is suffixed with `note added`
 - `ask.anthropic_api_key`, `ask.model`, and `ask.add_notes` (default off) settings for the Claude API and optional Signal K note creation when an answer includes a location
+- `Ask local <question>` text command: submit the question to a configured offline `kiwix_llm_server`, poll the returned request ID every 10s for up to 10 minutes, and reply with the result
+- `kiwix_llm` settings (`enabled`, `url`, `fallback_from_ask`) for the offline assistant; when fallback is on, a failed or unknown Claude `Ask` sends "Claude failed, please wait for an offline answer" then queries Kiwix LLM
 
 ### Changed
-- Plugin settings regrouped into Meshtastic device, Boat info command, and Ask command sections (removed the former `communications` group)
+- Plugin settings regrouped into Meshtastic device, Boat info command, Ask command, and Kiwix LLM Server sections (removed the former `communications` group)
 - Alerts are now always broadcast on the configured channel
-- Commands are accepted from direct messages to the boat node or from the configured channel, except `Boat info` and `Ask`, which are only accepted on the configured channel (so direct messages can't spend Claude API tokens)
+- Commands are accepted from direct messages to the boat node or from the configured channel, except `Boat info`, `Ask`, and `Ask local`, which are only accepted on the configured channel (so direct messages can't spend Claude API tokens)
 - Alerts are prefixed with red siren emoji (🚨🚨) and back-to-normal messages with green light emoji (🟢🟢)
 
 ### Removed

@@ -936,6 +936,29 @@ module.exports = (app) => {
             },
           },
         },
+        kiwix_llm: {
+          type: 'object',
+          title: 'Kiwix LLM Server',
+          properties: {
+            enabled: {
+              type: 'boolean',
+              title: 'Enable offline Ask local via Kiwix LLM Server',
+              default: false,
+            },
+            url: {
+              type: 'string',
+              title: 'Kiwix LLM Server URL',
+              description: 'Base URL of the kiwix_llm_server, e.g. http://192.168.8.156:8000',
+              default: 'http://192.168.8.156:8000',
+            },
+            fallback_from_ask: {
+              type: 'boolean',
+              title: 'Fallback to Kiwix LLM Server for Ask',
+              description: 'If enabled, when the Claude Ask command fails or Claude does not know the answer, notify the mesh and query the offline Kiwix LLM Server instead (requires Enabled above).',
+              default: false,
+            },
+          },
+        },
       },
     };
     return schema;

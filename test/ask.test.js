@@ -57,6 +57,7 @@ describe('ask command', () => {
     assert.equal(ask.accept({ data: 'ping' }), false);
     assert.equal(ask.accept({ data: 'asking for a friend' }), false);
     assert.equal(ask.accept({ data: 'ask' }), false);
+    assert.equal(ask.accept({ data: 'ask local capital of france' }), false);
   });
 
   it('rejects direct messages so DMs cannot spend tokens', () => {
@@ -259,5 +260,87 @@ describe('ask command', () => {
     assert.equal(device.sent.length, 1);
     assert.match(device.sent[0].text, /unable to reach claude/i);
     assert.equal(device.sent[0].destination, 'broadcast');
+  });
+
+  it('falls back to Kiwix when Claude fails and fallback is enabled', async () => {
+    global.fetch = async (url, options) => {
+      if (String(url).includes('api.anthropic.com')) {
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      if (options && options.method === 'POST') {
+        return {
+          status: 202,
+          ok: true,
+          json: async () => ({ request_id: 'fb-1', status: 'pending' }),
+        };
+      }
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ request_id: 'fb-1', status: 'ready', result: 'Offline Paris' }),
+      };
+    };
+    const device = fakeDevice();
+    await ask.handle(
+      { data: 'ask capital of france', type: 'broadcast', channel: 1 },
+      {
+        ask: { anthropic_api_key: 'key' },
+        kiwix_llm: {
+          enabled: true,
+          url: 'http://192.168.8.156:8000',
+          fallback_from_ask: true,
+        },
+      },
+      device,
+      fakeApp(),
+    );
+    assert.equal(device.sent.length, 2);
+    assert.match(device.sent[0].text, /claude failed.*offline answer/i);
+    assert.equal(device.sent[1].text, 'Offline Paris');
+  });
+
+  it('falls back to Kiwix when Claude marks the answer unknown', async () => {
+    let claudeCalls = 0;
+    global.fetch = async (url, options) => {
+      if (String(url).includes('api.anthropic.com')) {
+        claudeCalls += 1;
+        return {
+          ok: true,
+          json: async () => ({
+            content: [{ type: 'text', text: JSON.stringify({ answer: 'No idea', unknown: true }) }],
+          }),
+        };
+      }
+      if (options && options.method === 'POST') {
+        return {
+          status: 202,
+          ok: true,
+          json: async () => ({ request_id: 'fb-2', status: 'pending' }),
+        };
+      }
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ request_id: 'fb-2', status: 'ready', result: 'From Wikipedia' }),
+      };
+    };
+    const device = fakeDevice();
+    await ask.handle(
+      { data: 'ask obscure trivia', type: 'broadcast', channel: 1 },
+      {
+        ask: { anthropic_api_key: 'key' },
+        kiwix_llm: {
+          enabled: true,
+          url: 'http://192.168.8.156:8000',
+          fallback_from_ask: true,
+        },
+      },
+      device,
+      fakeApp(),
+    );
+    assert.equal(claudeCalls, 1);
+    assert.equal(device.sent.length, 2);
+    assert.match(device.sent[0].text, /claude failed.*offline answer/i);
+    assert.equal(device.sent[1].text, 'From Wikipedia');
   });
 });
