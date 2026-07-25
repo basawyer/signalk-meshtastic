@@ -2,6 +2,7 @@ const {
   paginate,
   sendReply,
   replyDestination,
+  replyChannel,
 } = require('./askHelpers');
 const { isEnabled, askKiwix } = require('../kiwixLlm');
 
@@ -15,6 +16,7 @@ module.exports = {
     const match = msg.data.trim().match(regex);
     const question = match[1].trim();
     const destination = replyDestination(msg);
+    const channel = replyChannel(msg);
 
     if (!isEnabled(settings)) {
       return sendReply(
@@ -22,6 +24,7 @@ module.exports = {
         app,
         ['Ask local is not configured (enable Kiwix LLM Server)'],
         destination,
+        channel,
       );
     }
 
@@ -37,9 +40,10 @@ module.exports = {
         app,
         ['Unable to reach offline assistant right now'],
         destination,
+        channel,
       );
     }
 
-    return sendReply(device, app, paginate(answer), destination);
+    return sendReply(device, app, paginate(answer), destination, channel);
   },
 };

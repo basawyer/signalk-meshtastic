@@ -10,12 +10,14 @@ const ELLIPSIS_BYTES = Buffer.byteLength(ELLIPSIS, 'utf8');
 // Cap on how many messages a single answer may span, to avoid flooding the mesh.
 const MAX_PAGES = 5;
 
-function replyDestination(message) {
-  // Always DM the requester. Channel broadcasts with wantAck often fail with
-  // MAX_RETRANSMIT when crew nodes are CLIENT_MUTE (they don't rebroadcast, so
-  // there's no implicit ACK). Commands are still only *accepted* on the
-  // configured channel.
-  return message.from;
+function replyDestination() {
+  // Always reply on the channel as a broadcast — no DMs.
+  return 'broadcast';
+}
+
+// Use the same channel index the command arrived on (PSK / encryption).
+function replyChannel(message) {
+  return Number.isInteger(message.channel) ? message.channel : 0;
 }
 
 function byteLength(str) {
@@ -99,18 +101,23 @@ function paginate(text) {
   return chunks.map((chunk, index) => `${chunk} (${index + 1}/${total})`);
 }
 
-// Send one or more pages, one at a time so they arrive in order.
-// Replies are direct messages (see replyDestination); wantAck is reliable for DMs.
-async function sendReply(device, app, pages, destination) {
+// Send one or more pages as channel broadcasts, one at a time so they arrive
+// in order. wantAck is false: broadcast ACKs need a neighbor rebroadcast and
+// often fail with MAX_RETRANSMIT (especially with CLIENT_MUTE nodes) even when
+// the text was delivered.
+async function sendReply(device, app, pages, destination, channel) {
   for (let i = 0; i < pages.length; i += 1) {
     try {
+      if (app && app.debug) {
+        app.debug(`Ask reply page ${i + 1}/${pages.length} -> ${destination} channel ${channel}`);
+      }
       // eslint-disable-next-line no-await-in-loop
-      await device.sendText(pages[i], destination, true, false);
+      await device.sendText(pages[i], destination, false, channel);
     } catch (e) {
       const reason = (e && e.message)
         || (e && Number.isInteger(e.error) ? `routing error ${e.error}` : undefined);
       if (app && app.debug) {
-        app.debug(`Ask reply page ${i + 1}/${pages.length} not acked${reason ? `: ${reason}` : ''}`);
+        app.debug(`Ask reply page ${i + 1}/${pages.length} send failed${reason ? `: ${reason}` : ''}`);
       }
     }
   }
@@ -119,6 +126,7 @@ async function sendReply(device, app, pages, destination) {
 module.exports = {
   MAX_MESSAGE_BYTES,
   replyDestination,
+  replyChannel,
   paginate,
   sendReply,
 };

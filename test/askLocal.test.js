@@ -83,5 +83,8 @@ describe('ask local command', () => {
     );
     assert.equal(device.sent.length, 1);
     assert.equal(device.sent[0].text, 'Paris');
+    assert.equal(device.sent[0].destination, 'broadcast');
+    assert.equal(device.sent[0].channel, 1);
+    assert.equal(device.sent[0].wantAck, false);
   });
 });

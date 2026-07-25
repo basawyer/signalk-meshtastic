@@ -91,7 +91,9 @@ function deliver(kind, message, method, settings, device, app) {
     ? settings.device.channel
     : 1;
 
-  return device.sendText(text, 'broadcast', true, channel)
+  // Broadcast on the configured channel. wantAck is false: broadcast ACKs are
+  // unreliable (MAX_RETRANSMIT) and alerts should still go out as fire-and-forget.
+  return device.sendText(text, 'broadcast', false, channel)
     .catch((e) => app.error(`Failed to send alert: ${e.message}`));
 }
 

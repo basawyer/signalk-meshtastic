@@ -4,6 +4,7 @@ const {
   paginate,
   sendReply,
   replyDestination,
+  replyChannel,
 } = require('./askHelpers');
 const { fallbackFromAskEnabled, askKiwix } = require('../kiwixLlm');
 
@@ -160,17 +161,18 @@ async function addNote(app, title, answer, latitude, longitude) {
   }
 }
 
-async function replyWithKiwixFallback(question, settings, device, app, destination) {
+async function replyWithKiwixFallback(question, settings, device, app, destination, channel) {
   await sendReply(
     device,
     app,
     ['Claude failed, please wait for an offline answer'],
     destination,
+    channel,
   );
 
   try {
     const answer = await askKiwix(question, settings, app);
-    return sendReply(device, app, paginate(answer), destination);
+    return sendReply(device, app, paginate(answer), destination, channel);
   } catch (err) {
     if (app && app.error) {
       app.error(`Ask Kiwix fallback failed: ${err.message}`);
@@ -180,6 +182,7 @@ async function replyWithKiwixFallback(question, settings, device, app, destinati
       app,
       ['Unable to reach offline assistant right now'],
       destination,
+      channel,
     );
   }
 }
@@ -193,6 +196,7 @@ module.exports = {
     const match = msg.data.trim().match(regex);
     const question = match[1].trim();
     const destination = replyDestination(msg);
+    const channel = replyChannel(msg);
     const askSettings = settings.ask || {};
     const apiKey = askSettings.anthropic_api_key;
     const model = askSettings.model;
@@ -201,9 +205,9 @@ module.exports = {
 
     if (!apiKey) {
       if (canFallback) {
-        return replyWithKiwixFallback(question, settings, device, app, destination);
+        return replyWithKiwixFallback(question, settings, device, app, destination, channel);
       }
-      return sendReply(device, app, ['Ask is not configured (missing Claude API key)'], destination);
+      return sendReply(device, app, ['Ask is not configured (missing Claude API key)'], destination, channel);
     }
 
     let response;
@@ -214,16 +218,16 @@ module.exports = {
         app.error(`Ask command failed: ${err.message}`);
       }
       if (canFallback) {
-        return replyWithKiwixFallback(question, settings, device, app, destination);
+        return replyWithKiwixFallback(question, settings, device, app, destination, channel);
       }
-      return sendReply(device, app, ['Unable to reach Claude right now'], destination);
+      return sendReply(device, app, ['Unable to reach Claude right now'], destination, channel);
     }
 
     if (canFallback && shouldFallbackToKiwix(response)) {
       if (app && app.debug) {
         app.debug('Ask: Claude did not know the answer, falling back to Kiwix LLM');
       }
-      return replyWithKiwixFallback(question, settings, device, app, destination);
+      return replyWithKiwixFallback(question, settings, device, app, destination, channel);
     }
 
     let { answer } = response;
@@ -240,6 +244,6 @@ module.exports = {
       }
     }
 
-    return sendReply(device, app, paginate(answer), destination);
+    return sendReply(device, app, paginate(answer), destination, channel);
   },
 };

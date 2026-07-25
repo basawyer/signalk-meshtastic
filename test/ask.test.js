@@ -79,7 +79,9 @@ describe('ask command', () => {
     );
     assert.equal(device.sent.length, 1);
     assert.match(device.sent[0].text, /not configured/i);
-    assert.equal(device.sent[0].destination, SENDER);
+    assert.equal(device.sent[0].destination, 'broadcast');
+    assert.equal(device.sent[0].channel, 1);
+    assert.equal(device.sent[0].wantAck, false);
   });
 
   it('sends a short answer as a single unmarked message', async () => {
@@ -96,6 +98,9 @@ describe('ask command', () => {
     );
     assert.equal(device.sent.length, 1);
     assert.equal(device.sent[0].text, 'Bangkok');
+    assert.equal(device.sent[0].destination, 'broadcast');
+    assert.equal(device.sent[0].channel, 1);
+    assert.equal(device.sent[0].wantAck, false);
     assert.equal(app.notes.length, 0);
   });
 
@@ -228,7 +233,9 @@ describe('ask command', () => {
         'each page must fit in 200 bytes',
       );
       assert.match(message.text, new RegExp(`\\(${index + 1}/${total}\\)$`));
-      assert.equal(message.destination, SENDER);
+      assert.equal(message.destination, 'broadcast');
+      assert.equal(message.channel, 1);
+      assert.equal(message.wantAck, false);
     });
   });
 
@@ -261,7 +268,7 @@ describe('ask command', () => {
     );
     assert.equal(device.sent.length, 1);
     assert.match(device.sent[0].text, /unable to reach claude/i);
-    assert.equal(device.sent[0].destination, SENDER);
+    assert.equal(device.sent[0].destination, 'broadcast');
   });
 
   it('falls back to Kiwix when Claude fails and fallback is enabled', async () => {

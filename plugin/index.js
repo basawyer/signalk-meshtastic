@@ -567,14 +567,13 @@ module.exports = (app) => {
             if (nodes[message.from] && nodes[message.from].thisNode) {
               return;
             }
-            const isDirect = message.type === 'direct';
             const commandChannel = settings.device
               && Number.isInteger(settings.device.channel)
               ? settings.device.channel
               : 1;
-            // Only act on direct messages to us, or messages on our configured
-            // channel. Chatter on any other channel is ignored.
-            if (!isDirect && message.channel !== commandChannel) {
+            // Commands are channel-only: ignore direct messages and any other
+            // channel. No DMs are accepted or replied to.
+            if (message.type === 'direct' || message.channel !== commandChannel) {
               return;
             }
             Object.keys(commands).forEach((cmd) => {

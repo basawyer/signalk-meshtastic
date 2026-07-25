@@ -12,8 +12,8 @@
 
 ### Changed
 - Plugin settings regrouped into Meshtastic device, Boat info command, Ask command, and Kiwix LLM Server sections (removed the former `communications` group)
+- Commands are accepted only on the configured channel (direct messages are ignored); replies are broadcast on that channel
 - Alerts are now always broadcast on the configured channel
-- Commands are accepted from direct messages to the boat node or from the configured channel, except `Boat info`, `Ask`, and `Ask local`, which are only accepted on the configured channel (so direct messages can't spend Claude API tokens)
 - Alerts are prefixed with red siren emoji (🚨🚨) and back-to-normal messages with green light emoji (🟢🟢)
 
 ### Removed
