@@ -160,18 +160,17 @@ async function addNote(app, title, answer, latitude, longitude) {
   }
 }
 
-async function replyWithKiwixFallback(question, settings, device, app, destination, channel) {
+async function replyWithKiwixFallback(question, settings, device, app, destination) {
   await sendReply(
     device,
     app,
     ['Claude failed, please wait for an offline answer'],
     destination,
-    channel,
   );
 
   try {
     const answer = await askKiwix(question, settings, app);
-    return sendReply(device, app, paginate(answer), destination, channel);
+    return sendReply(device, app, paginate(answer), destination);
   } catch (err) {
     if (app && app.error) {
       app.error(`Ask Kiwix fallback failed: ${err.message}`);
@@ -181,7 +180,6 @@ async function replyWithKiwixFallback(question, settings, device, app, destinati
       app,
       ['Unable to reach offline assistant right now'],
       destination,
-      channel,
     );
   }
 }
@@ -203,16 +201,9 @@ module.exports = {
 
     if (!apiKey) {
       if (canFallback) {
-        return replyWithKiwixFallback(
-          question,
-          settings,
-          device,
-          app,
-          destination,
-          msg.channel,
-        );
+        return replyWithKiwixFallback(question, settings, device, app, destination);
       }
-      return sendReply(device, app, ['Ask is not configured (missing Claude API key)'], destination, msg.channel);
+      return sendReply(device, app, ['Ask is not configured (missing Claude API key)'], destination);
     }
 
     let response;
@@ -223,30 +214,16 @@ module.exports = {
         app.error(`Ask command failed: ${err.message}`);
       }
       if (canFallback) {
-        return replyWithKiwixFallback(
-          question,
-          settings,
-          device,
-          app,
-          destination,
-          msg.channel,
-        );
+        return replyWithKiwixFallback(question, settings, device, app, destination);
       }
-      return sendReply(device, app, ['Unable to reach Claude right now'], destination, msg.channel);
+      return sendReply(device, app, ['Unable to reach Claude right now'], destination);
     }
 
     if (canFallback && shouldFallbackToKiwix(response)) {
       if (app && app.debug) {
         app.debug('Ask: Claude did not know the answer, falling back to Kiwix LLM');
       }
-      return replyWithKiwixFallback(
-        question,
-        settings,
-        device,
-        app,
-        destination,
-        msg.channel,
-      );
+      return replyWithKiwixFallback(question, settings, device, app, destination);
     }
 
     let { answer } = response;
@@ -263,6 +240,6 @@ module.exports = {
       }
     }
 
-    return sendReply(device, app, paginate(answer), destination, msg.channel);
+    return sendReply(device, app, paginate(answer), destination);
   },
 };

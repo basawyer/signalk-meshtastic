@@ -36,9 +36,9 @@ In production use on several boats.
 * Send Signal K alerts as Meshtastic text messages
  * Alerts are broadcast on the configured Meshtastic channel (`device.channel` setting, defaults to `1`; set to `0` for the public primary channel)
 * Control Signal K with Meshtastic messages (via a direct message to the boat node or on the configured channel):
- * Query live vessel status (_"Boat info"_) — only on the configured channel, not via direct message
- * Ask Claude a question and get a succinct answer (_"Ask what is the capital of Thailand"_), requires an Anthropic API key in the Ask settings; only on the configured channel, not via direct message, so DMs can't spend your API tokens. When `ask.add_notes` is enabled and the answer refers to a specific location, a Signal K note is stored (named for that place, with the answer as its text) and the reply is suffixed with `note added`
- * Ask the offline Kiwix LLM server (_"Ask local what is photosynthesis"_), requires the **Kiwix LLM Server** settings (`enabled` + `url`). Polls the async job for up to 10 minutes. Optionally enable **Fallback to Kiwix LLM Server for Ask** so a failed/unknown Claude `Ask` notifies the mesh and retries offline
+ * Query live vessel status (_"Boat info"_) — only accepted on the configured channel (not via DM); the reply is sent as a direct message back to the requester
+ * Ask Claude a question and get a succinct answer (_"Ask what is the capital of Thailand"_), requires an Anthropic API key in the Ask settings; only accepted on the configured channel (not via DM), with the reply sent as a direct message back to the requester. When `ask.add_notes` is enabled and the answer refers to a specific location, a Signal K note is stored (named for that place, with the answer as its text) and the reply is suffixed with `note added`
+ * Ask the offline Kiwix LLM server (_"Ask local what is photosynthesis"_), requires the **Kiwix LLM Server** settings (`enabled` + `url`); same channel-only accept / DM reply pattern. Polls the async job for up to 10 minutes. Optionally enable **Fallback to Kiwix LLM Server for Ask** so a failed/unknown Claude `Ask` notifies the requester and retries offline
 * Associate Meshtastic nodes with other (AIS) vessels based on the `Some node name DE <callsign>` pattern
 
 ## Planned features

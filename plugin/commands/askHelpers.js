@@ -11,10 +11,11 @@ const ELLIPSIS_BYTES = Buffer.byteLength(ELLIPSIS, 'utf8');
 const MAX_PAGES = 5;
 
 function replyDestination(message) {
-  if (message.type === 'direct') {
-    return message.from;
-  }
-  return 'broadcast';
+  // Always DM the requester. Channel broadcasts with wantAck often fail with
+  // MAX_RETRANSMIT when crew nodes are CLIENT_MUTE (they don't rebroadcast, so
+  // there's no implicit ACK). Commands are still only *accepted* on the
+  // configured channel.
+  return message.from;
 }
 
 function byteLength(str) {
@@ -98,15 +99,13 @@ function paginate(text) {
   return chunks.map((chunk, index) => `${chunk} (${index + 1}/${total})`);
 }
 
-// Send one or more pages, one at a time so they arrive in order. Broadcast
-// replies on the mesh are not reliably ACKed, so a send that never gets an ACK
-// is treated as best-effort (logged, not thrown) rather than failing the whole
-// command — mirroring how alert broadcasts are handled.
-async function sendReply(device, app, pages, destination, channel) {
+// Send one or more pages, one at a time so they arrive in order.
+// Replies are direct messages (see replyDestination); wantAck is reliable for DMs.
+async function sendReply(device, app, pages, destination) {
   for (let i = 0; i < pages.length; i += 1) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      await device.sendText(pages[i], destination, true, channel);
+      await device.sendText(pages[i], destination, true, false);
     } catch (e) {
       const reason = (e && e.message)
         || (e && Number.isInteger(e.error) ? `routing error ${e.error}` : undefined);

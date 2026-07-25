@@ -43,6 +43,8 @@ function mockKiwixReady(answer) {
   };
 }
 
+const SENDER = 4242;
+
 describe('ask local command', () => {
   const originalFetch = global.fetch;
   afterEach(() => {
@@ -62,7 +64,7 @@ describe('ask local command', () => {
   it('reports when not configured', async () => {
     const device = fakeDevice();
     await askLocal.handle(
-      { data: 'ask local hello', type: 'broadcast', channel: 1 },
+      { data: 'ask local hello', type: 'broadcast', channel: 1, from: SENDER },
       {},
       device,
       { error: () => {} },
@@ -74,7 +76,7 @@ describe('ask local command', () => {
     global.fetch = mockKiwixReady('Paris');
     const device = fakeDevice();
     await askLocal.handle(
-      { data: 'ask local capital of france', type: 'broadcast', channel: 1 },
+      { data: 'ask local capital of france', type: 'broadcast', channel: 1, from: SENDER },
       kiwixSettings(),
       device,
       { debug: () => {}, error: () => {} },

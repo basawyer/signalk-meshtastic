@@ -42,6 +42,8 @@ function fakeApp(overrides = {}) {
   };
 }
 
+const SENDER = 4242;
+
 describe('ask command', () => {
   const originalFetch = global.fetch;
   afterEach(() => {
@@ -69,7 +71,7 @@ describe('ask command', () => {
     const device = fakeDevice();
     await ask.handle(
       {
-        data: 'ask hello', type: 'broadcast', channel: 1,
+        data: 'ask hello', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: {} },
       device,
@@ -77,7 +79,7 @@ describe('ask command', () => {
     );
     assert.equal(device.sent.length, 1);
     assert.match(device.sent[0].text, /not configured/i);
-    assert.equal(device.sent[0].destination, 'broadcast');
+    assert.equal(device.sent[0].destination, SENDER);
   });
 
   it('sends a short answer as a single unmarked message', async () => {
@@ -86,7 +88,7 @@ describe('ask command', () => {
     const app = fakeApp();
     await ask.handle(
       {
-        data: 'ask capital of thailand', type: 'broadcast', channel: 1,
+        data: 'ask capital of thailand', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -102,7 +104,7 @@ describe('ask command', () => {
     const device = fakeDevice();
     await ask.handle(
       {
-        data: 'ask capital of thailand', type: 'broadcast', channel: 1,
+        data: 'ask capital of thailand', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -120,7 +122,7 @@ describe('ask command', () => {
     const app = fakeApp();
     await ask.handle(
       {
-        data: 'ask capital of thailand', type: 'broadcast', channel: 1,
+        data: 'ask capital of thailand', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -142,7 +144,7 @@ describe('ask command', () => {
     const app = fakeApp();
     await ask.handle(
       {
-        data: 'ask capital of thailand', type: 'broadcast', channel: 1,
+        data: 'ask capital of thailand', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -158,7 +160,7 @@ describe('ask command', () => {
     const app = fakeApp();
     await ask.handle(
       {
-        data: 'ask something', type: 'broadcast', channel: 1,
+        data: 'ask something', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -180,7 +182,7 @@ describe('ask command', () => {
     });
     await ask.handle(
       {
-        data: 'ask capital of thailand', type: 'broadcast', channel: 1,
+        data: 'ask capital of thailand', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -197,7 +199,7 @@ describe('ask command', () => {
     const app = fakeApp();
     await ask.handle(
       {
-        data: 'ask capital of thailand', type: 'broadcast', channel: 1,
+        data: 'ask capital of thailand', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key' } },
       device,
@@ -212,7 +214,7 @@ describe('ask command', () => {
     const device = fakeDevice();
     await ask.handle(
       {
-        data: 'ask something', type: 'broadcast', channel: 1,
+        data: 'ask something', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -226,7 +228,7 @@ describe('ask command', () => {
         'each page must fit in 200 bytes',
       );
       assert.match(message.text, new RegExp(`\\(${index + 1}/${total}\\)$`));
-      assert.equal(message.destination, 'broadcast');
+      assert.equal(message.destination, SENDER);
     });
   });
 
@@ -235,7 +237,7 @@ describe('ask command', () => {
     const device = fakeDevice();
     await ask.handle(
       {
-        data: 'ask something', type: 'broadcast', channel: 1,
+        data: 'ask something', type: 'broadcast', channel: 1, from: SENDER,
       },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
@@ -252,14 +254,14 @@ describe('ask command', () => {
     global.fetch = async () => ({ ok: false, status: 500 });
     const device = fakeDevice();
     await ask.handle(
-      { data: 'ask something', type: 'broadcast', channel: 1 },
+      { data: 'ask something', type: 'broadcast', channel: 1, from: SENDER },
       { ask: { anthropic_api_key: 'key', add_notes: true } },
       device,
       fakeApp(),
     );
     assert.equal(device.sent.length, 1);
     assert.match(device.sent[0].text, /unable to reach claude/i);
-    assert.equal(device.sent[0].destination, 'broadcast');
+    assert.equal(device.sent[0].destination, SENDER);
   });
 
   it('falls back to Kiwix when Claude fails and fallback is enabled', async () => {
@@ -282,7 +284,7 @@ describe('ask command', () => {
     };
     const device = fakeDevice();
     await ask.handle(
-      { data: 'ask capital of france', type: 'broadcast', channel: 1 },
+      { data: 'ask capital of france', type: 'broadcast', channel: 1, from: SENDER },
       {
         ask: { anthropic_api_key: 'key' },
         kiwix_llm: {
@@ -326,7 +328,7 @@ describe('ask command', () => {
     };
     const device = fakeDevice();
     await ask.handle(
-      { data: 'ask obscure trivia', type: 'broadcast', channel: 1 },
+      { data: 'ask obscure trivia', type: 'broadcast', channel: 1, from: SENDER },
       {
         ask: { anthropic_api_key: 'key' },
         kiwix_llm: {

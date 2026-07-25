@@ -26,19 +26,15 @@ function radiansToDegrees(value) {
   return Math.round((((degrees % 360) + 360) % 360));
 }
 
-function replyDestination(message) {
-  if (message.type === 'direct') {
-    return message.from;
-  }
-  return 'broadcast';
-}
-
-// Broadcast replies on the mesh are not reliably ACKed, so a send that never
-// gets an ACK is treated as best-effort (logged, not thrown) rather than
-// failing the command — mirroring how alert broadcasts are handled.
-async function sendReply(device, app, text, destination, channel) {
+// Channel broadcasts with wantAck are unreliable: Meshtastic only gets an
+// "implicit ACK" if a neighbor rebroadcasts the packet. Crew nodes on
+// CLIENT_MUTE never rebroadcast, so wantAck broadcasts often fail with
+// MAX_RETRANSMIT even when the text was delivered. Reply as a DM to the
+// requester instead (still only *accept* the command on the configured
+// channel) so we get a real unicast ACK.
+async function sendReply(device, app, text, destination) {
   try {
-    await device.sendText(text, destination, true, channel);
+    await device.sendText(text, destination, true, false);
   } catch (e) {
     const reason = (e && e.message)
       || (e && Number.isInteger(e.error) ? `routing error ${e.error}` : undefined);
@@ -110,6 +106,7 @@ module.exports = {
   accept: (msg) => (msg.type !== 'direct' && msg.data.trim().toLowerCase() === 'boat info'),
   handle: (msg, settings, device, app) => {
     const status = buildStatus(app, settings);
-    return sendReply(device, app, status, replyDestination(msg), msg.channel);
+    // Always DM the requester — more reliable than channel broadcast ACK.
+    return sendReply(device, app, status, msg.from);
   },
 };

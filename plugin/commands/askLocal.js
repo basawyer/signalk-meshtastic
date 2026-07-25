@@ -22,7 +22,6 @@ module.exports = {
         app,
         ['Ask local is not configured (enable Kiwix LLM Server)'],
         destination,
-        msg.channel,
       );
     }
 
@@ -38,10 +37,9 @@ module.exports = {
         app,
         ['Unable to reach offline assistant right now'],
         destination,
-        msg.channel,
       );
     }
 
-    return sendReply(device, app, paginate(answer), destination, msg.channel);
+    return sendReply(device, app, paginate(answer), destination);
   },
 };
