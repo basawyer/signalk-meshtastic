@@ -2,7 +2,9 @@ const { readFile, writeFile } = require('fs/promises');
 const { join } = require('path');
 
 const commands = require('./commands/index');
+const { sendReply } = require('./commands/askHelpers');
 const { sendNotification, sendReminders } = require('./notifications');
+const { forwardingEnabled, startWhatsAppPoller } = require('./whatsappInbound');
 
 if (!global.crypto) {
   // Older Node.js versions (like the one bundled in Venus OS
@@ -194,6 +196,7 @@ module.exports = (app) => {
   };
   const nodes = {};
   let reminderInterval;
+  let stopWhatsAppPoller;
   plugin.id = 'signalk-meshtastic';
   plugin.name = 'Meshtastic (by basawyer)';
   plugin.description = 'Connect Signal K with the Meshtastic LoRa mesh network';
@@ -264,6 +267,20 @@ module.exports = (app) => {
       }
       sendReminders(episodes, settings, device, app);
     }, 60000);
+
+    if (forwardingEnabled(settings.whatsapp)) {
+      const forwardChannel = settings.device
+        && Number.isInteger(settings.device.channel)
+        ? settings.device.channel
+        : 1;
+      stopWhatsAppPoller = startWhatsAppPoller(settings.whatsapp, app, (pages) => {
+        if (!device || device.deviceStatus !== 7) {
+          app.error('Dropping incoming WhatsApp message: Meshtastic node not connected');
+          return Promise.resolve();
+        }
+        return sendReply(device, app, pages, 'broadcast', forwardChannel);
+      });
+    }
 
     function setWatchdog() {
       // Clear previous watchdog. This runs on every incoming packet, so only
@@ -834,6 +851,10 @@ module.exports = (app) => {
     if (reminderInterval) {
       clearInterval(reminderInterval);
     }
+    if (stopWhatsAppPoller) {
+      stopWhatsAppPoller();
+      stopWhatsAppPoller = undefined;
+    }
     if (watchdog) {
       clearTimeout(watchdog);
     }
@@ -955,6 +976,46 @@ module.exports = (app) => {
               title: 'Fallback to Kiwix LLM Server for Ask',
               description: 'If enabled, when the Claude Ask command fails or Claude does not know the answer, notify the mesh and query the offline Kiwix LLM Server instead (requires Enabled above).',
               default: false,
+            },
+          },
+        },
+        whatsapp: {
+          type: 'object',
+          title: 'WhatsApp message command',
+          description: 'Sends and receives via a self-hosted WAHA bridge using a dedicated boat WhatsApp number (see scripts/setup-waha.sh).',
+          properties: {
+            url: {
+              type: 'string',
+              title: 'WAHA base URL',
+              description: 'Base URL of the self-hosted WAHA bridge on the Signal K host or LAN, e.g. http://192.168.8.156:3080. Link your dedicated WhatsApp number to the WAHA session once via QR code; that number becomes the sender.',
+              default: 'http://localhost:3080',
+            },
+            api_key: {
+              type: 'string',
+              title: 'WAHA API key (X-Api-Key). Leave empty if WAHA has no API key set.',
+              default: '',
+            },
+            session: {
+              type: 'string',
+              title: 'WAHA session name',
+              default: 'default',
+            },
+            message_prefix: {
+              type: 'string',
+              title: 'Prefix for outgoing WhatsApp messages (leave empty for none)',
+              default: 'From Mesh: ',
+            },
+            forward_incoming: {
+              type: 'boolean',
+              title: 'Forward incoming WhatsApp messages to Meshtastic',
+              description: 'Polls WAHA for direct messages received on the dedicated WhatsApp number and broadcasts them to the command channel. Outbound requests only — no listening port needed.',
+              default: false,
+            },
+            poll_interval_seconds: {
+              type: 'integer',
+              title: 'Incoming WhatsApp poll interval (seconds)',
+              default: 120,
+              minimum: 10,
             },
           },
         },

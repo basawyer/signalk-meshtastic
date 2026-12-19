@@ -2,6 +2,7 @@ exports.ping = require('./ping');
 exports.boatinfo = require('./boatinfo');
 exports.askLocal = require('./askLocal');
 exports.ask = require('./ask');
+exports.message = require('./message');
 
 const { sendChannelBroadcast } = require('./askHelpers');
 

@@ -39,6 +39,27 @@ In production use on several boats.
  * Query live vessel status (_"Boat info"_) — reply is broadcast on the same channel
  * Ask Claude a question and get a succinct answer (_"Ask what is the capital of Thailand"_), requires an Anthropic API key in the Ask settings. When `ask.add_notes` is enabled and the answer refers to a specific location, a Signal K note is stored (named for that place, with the answer as its text) and the reply is suffixed with `note added`
  * Ask the offline Kiwix LLM server (_"Ask local what is photosynthesis"_), requires the **Kiwix LLM Server** settings (`enabled` + `url`). Polls the async job for up to 10 minutes. Optionally enable **Fallback to Kiwix LLM Server for Ask** so a failed/unknown Claude `Ask` notifies the channel and retries offline
+ * Send a WhatsApp message from the mesh (_"Message +15551234567 Anchored safely in the bay"_), requires the **WhatsApp message command** settings. Messages are sent _from a dedicated boat WhatsApp number_ (see below), never from your personal number, and the mesh gets a confirmation or error reply on the command channel. Anyone who can post on the command channel can send, so use a private channel
+
+#### WhatsApp setup (dedicated number)
+
+* **WAHA:** run a self-hosted [WAHA](https://waha.devlike.pro) bridge on the Signal K host or LAN (requires Docker) and link your spare/dedicated WhatsApp number to its `default` session once via QR code — that number is then the sender. Free-form text can be sent to any number at any time, with no Meta template approval or 24-hour window.
+
+  Quick setup using the included script (run on the Signal K host or another machine on the boat LAN):
+
+  ```bash
+  ./scripts/setup-waha.sh
+  ```
+
+  Optional environment overrides: `WAHA_PORT` (default `3080`), `WAHA_API_KEY` (auto-generated if omitted and reused on re-runs), `WAHA_DATA_DIR` (default `~/.signalk-waha`), `WAHA_CONTAINER_NAME` (default `signalk-waha`).
+
+  The script pulls `devlikeapro/waha`, starts it with persistent session storage and `--restart unless-stopped`, then prints:
+  1. The dashboard URL (`http://<host>:3080/dashboard`) where you scan the QR code from your dedicated WhatsApp phone (**Settings → Linked Devices → Link a Device**).
+  2. The exact values to paste into the Signal K plugin settings under **WhatsApp message command** (WAHA URL, API key, session).
+
+  WAHA is unofficial WhatsApp Web automation, which is why a dedicated number (keeping your personal number out of it) is recommended; keep the bridge on a trusted LAN.
+
+  **Incoming messages:** with **Forward incoming WhatsApp messages** enabled, the plugin polls WAHA every 2 minutes by default (`poll_interval_seconds`, outbound requests only — no listening port or webhook needed) and broadcasts new direct messages received on the dedicated number to the command channel, e.g. `WA +15551234567 (Alice): Are you back for dinner?` — reply with `Message +15551234567 <text>`. Group chats, status updates, messages older than plugin startup, and your own sent messages are not forwarded; media shows as `[media]`. If the sender's number is hidden by WhatsApp (an `@lid` id that WAHA can't map to a number), only their name is shown.
 * Associate Meshtastic nodes with other (AIS) vessels based on the `Some node name DE <callsign>` pattern
 
 ## Planned features
