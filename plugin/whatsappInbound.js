@@ -4,6 +4,8 @@ const DEFAULT_POLL_INTERVAL_SECONDS = 120;
 const MIN_POLL_INTERVAL_SECONDS = 10;
 const MAX_SEEN_IDS = 500;
 const OVERVIEW_LIMIT = 20;
+const HISTORY_PAGE_SIZE = 100;
+const MAX_HISTORY_PAGES = 5;
 
 function pollIntervalMs(whatsappSettings) {
   const secs = Number(whatsappSettings && whatsappSettings.poll_interval_seconds);
@@ -115,6 +117,38 @@ async function fetchChatsOverview(whatsappSettings) {
   return Array.isArray(chats) ? chats : [];
 }
 
+// The overview only carries each chat's latest message, so read the chat itself
+// to get everything that arrived since the previous poll.
+async function fetchChatMessages(chatId, since, whatsappSettings) {
+  const baseUrl = whatsappSettings.url.replace(/\/+$/, '');
+  const session = encodeURIComponent(whatsappSettings.session || 'default');
+  const messages = [];
+  for (let page = 0; page < MAX_HISTORY_PAGES; page += 1) {
+    const query = new URLSearchParams({
+      limit: HISTORY_PAGE_SIZE,
+      offset: page * HISTORY_PAGE_SIZE,
+      downloadMedia: false,
+      'filter.timestamp.gte': since,
+    });
+    const url = `${baseUrl}/api/${session}/chats/${encodeURIComponent(chatId)}/messages?${query}`;
+    // eslint-disable-next-line no-await-in-loop
+    const response = await fetch(url, { headers: wahaHeaders(whatsappSettings) });
+    if (!response.ok) {
+      throw new Error(`WAHA messages returned ${response.status}`);
+    }
+    // eslint-disable-next-line no-await-in-loop
+    const batch = await response.json();
+    if (!Array.isArray(batch)) {
+      throw new Error('WAHA messages returned an unexpected response');
+    }
+    messages.push(...batch);
+    if (batch.length < HISTORY_PAGE_SIZE) {
+      break;
+    }
+  }
+  return messages;
+}
+
 function recordSeen(seenIds, id) {
   if (!id) {
     return;
@@ -129,6 +163,8 @@ function recordSeen(seenIds, id) {
 // `forward(pages)` for each one. Returns a function that stops polling.
 function startWhatsAppPoller(whatsappSettings, app, forward) {
   const seenIds = new Set();
+  // Per chat: the newest message already handled, as { id, timestamp }
+  const handled = new Map();
   const startedAt = Math.floor(Date.now() / 1000);
   const intervalMs = pollIntervalMs(whatsappSettings);
   let polling = false;
@@ -143,27 +179,47 @@ function startWhatsAppPoller(whatsappSettings, app, forward) {
       const chats = await fetchChatsOverview(whatsappSettings);
       const pending = [];
 
-      chats.forEach((chat) => {
-        if (!chat || !isDirectChat(chat.id) || !chat.lastMessage) {
-          return;
+      for (let i = 0; i < chats.length; i += 1) {
+        const chat = chats[i];
+        const last = chat && chat.lastMessage;
+        const previous = chat && handled.get(chat.id);
+        // Our own message being the latest doesn't mean there is nothing new:
+        // incoming ones may precede it, so fromMe is only checked per message.
+        if (last && isDirectChat(chat.id)
+          && !(Number.isFinite(last.timestamp) && last.timestamp < startedAt)
+          && !(previous && previous.id === last.id)) {
+          const since = previous ? previous.timestamp : startedAt;
+          let messages;
+          try {
+            // eslint-disable-next-line no-await-in-loop
+            messages = await fetchChatMessages(chat.id, since, whatsappSettings);
+            const newest = messages.reduce(
+              (max, msg) => Math.max(max, msg.timestamp || 0),
+              Math.max(since, last.timestamp || 0),
+            );
+            handled.set(chat.id, { id: last.id, timestamp: newest });
+          } catch (err) {
+            // Forward what we have; the chat stays unhandled so the next poll
+            // retries and picks up the rest.
+            app.error(`Failed to read WhatsApp chat history: ${err.message}`);
+            messages = [];
+          }
+
+          [...messages, last].forEach((msg) => {
+            if (msg.fromMe === true || (msg.id && seenIds.has(msg.id))) {
+              return;
+            }
+            if (Number.isFinite(msg.timestamp) && msg.timestamp < since) {
+              return;
+            }
+            recordSeen(seenIds, msg.id);
+            pending.push({
+              msg: { ...msg, from: msg.from || chat.id },
+              chatName: chat.name,
+            });
+          });
         }
-        const msg = chat.lastMessage;
-        if (msg.fromMe === true) {
-          return;
-        }
-        if (msg.id && seenIds.has(msg.id)) {
-          return;
-        }
-        if (Number.isFinite(msg.timestamp) && msg.timestamp < startedAt) {
-          recordSeen(seenIds, msg.id);
-          return;
-        }
-        recordSeen(seenIds, msg.id);
-        pending.push({
-          msg: { ...msg, from: msg.from || chat.id },
-          chatName: chat.name,
-        });
-      });
+      }
 
       pending.sort((a, b) => (a.msg.timestamp || 0) - (b.msg.timestamp || 0));
 

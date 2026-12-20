@@ -42,6 +42,46 @@ function chat(overrides = {}, msgOverrides = {}) {
 
 const quietApp = { debug: () => {}, error: () => {} };
 
+// Serves the chats overview, and each chat's history (defaulting to its last message).
+function fakeWaha(overview, histories = {}) {
+  return async (url) => {
+    const match = new URL(url).pathname.match(/\/chats\/([^/]+)\/messages$/);
+    if (!match) {
+      return { ok: true, json: async () => overview };
+    }
+    const id = decodeURIComponent(match[1]);
+    const history = histories[id]
+      || overview.filter((c) => c.id === id).map((c) => c.lastMessage);
+    return { ok: true, json: async () => history };
+  };
+}
+
+// Runs the poller with a manual tick so tests don't wait for the interval.
+async function withPoller(run) {
+  const originalSetInterval = global.setInterval;
+  const originalClearInterval = global.clearInterval;
+  let tick;
+  global.setInterval = (fn) => {
+    tick = fn;
+    return { unref: () => {} };
+  };
+  global.clearInterval = () => {};
+  const forwarded = [];
+  let stop;
+  try {
+    stop = startWhatsAppPoller(settings(), quietApp, async (pages) => {
+      forwarded.push(...pages);
+    });
+    await run(tick, forwarded);
+  } finally {
+    if (stop) {
+      stop();
+    }
+    global.setInterval = originalSetInterval;
+    global.clearInterval = originalClearInterval;
+  }
+}
+
 describe('whatsapp inbound', () => {
   const originalFetch = global.fetch;
   afterEach(() => {
@@ -114,12 +154,13 @@ describe('whatsapp inbound', () => {
       chat({ id: '15550002222@c.us' }, { id: 'old_1', timestamp: oldTimestamp }),
     ];
 
-    let capturedUrl;
+    const waha = fakeWaha(overview);
+    const capturedUrls = [];
     let capturedHeaders;
     global.fetch = async (url, options) => {
-      capturedUrl = url;
+      capturedUrls.push(url);
       capturedHeaders = options.headers;
-      return { ok: true, json: async () => overview };
+      return waha(url);
     };
 
     // Temporarily override setInterval so the test runs immediately without waiting 10s+.
@@ -148,17 +189,63 @@ describe('whatsapp inbound', () => {
       global.clearInterval = originalClearInterval;
     }
 
-    assert.equal(capturedUrl, 'http://waha.local:3000/api/default/chats/overview?limit=20');
+    assert.equal(capturedUrls[0], 'http://waha.local:3000/api/default/chats/overview?limit=20');
+    // Unchanged, old and group chats don't need their history read
+    assert.equal(capturedUrls.filter((url) => url.includes('/messages?')).length, 2);
     assert.equal(capturedHeaders['X-Api-Key'], 'key');
     assert.deepEqual(forwarded, [['WA +15551234567 (Alice): Are you back for dinner?']]);
   });
 
+  it('forwards every message received between polls, oldest first', async () => {
+    const { id } = chat();
+    const now = Math.floor(Date.now() / 1000) + 5;
+    const msg = (n, overrides = {}) => chat({}, {
+      id: `m${n}`, body: `msg ${n}`, timestamp: now + n, ...overrides,
+    }).lastMessage;
+    const texts = (...ns) => ns.map((n) => `WA +15551234567 (Alice): msg ${n}`);
+
+    await withPoller(async (tick, forwarded) => {
+      const old = msg(0, { timestamp: now - 600 });
+      global.fetch = fakeWaha([chat({}, msg(3))], { [id]: [msg(3), msg(2), msg(1), old] });
+      await tick();
+      assert.deepEqual(forwarded, texts(1, 2, 3));
+
+      // Two more, the first in the same second as the last one handled, and
+      // then our own reply as the chat's latest message.
+      const same = msg(4, { timestamp: now + 3 });
+      const reply = msg(6, { fromMe: true });
+      global.fetch = fakeWaha([chat({}, reply)], { [id]: [reply, msg(5), same, msg(3)] });
+      await tick();
+      assert.deepEqual(forwarded, texts(1, 2, 3, 4, 5));
+    });
+  });
+
+  it('forwards the last message when history fails and recovers the rest later', async () => {
+    const now = Math.floor(Date.now() / 1000) + 5;
+    const first = chat({}, { id: 'm1', body: 'first', timestamp: now }).lastMessage;
+    const second = chat({}, { id: 'm2', body: 'second', timestamp: now + 1 }).lastMessage;
+    const waha = fakeWaha([chat({}, second)], { [chat().id]: [second, first] });
+
+    await withPoller(async (tick, forwarded) => {
+      global.fetch = async (url) => (
+        url.includes('/messages?') ? { ok: false, status: 500 } : waha(url)
+      );
+      await tick();
+      assert.deepEqual(forwarded, ['WA +15551234567 (Alice): second']);
+
+      global.fetch = waha;
+      await tick();
+      await tick();
+      assert.deepEqual(forwarded, [
+        'WA +15551234567 (Alice): second',
+        'WA +15551234567 (Alice): first',
+      ]);
+    });
+  });
+
   it('paginates long incoming WhatsApp messages over 200 bytes', async () => {
     const longBody = 'word '.repeat(60).trim();
-    global.fetch = async () => ({
-      ok: true,
-      json: async () => [chat({}, { id: 'long_1', body: longBody })],
-    });
+    global.fetch = fakeWaha([chat({}, { id: 'long_1', body: longBody })]);
 
     const originalSetInterval = global.setInterval;
     const originalClearInterval = global.clearInterval;

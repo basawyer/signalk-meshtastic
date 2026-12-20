@@ -59,7 +59,7 @@ In production use on several boats.
 
   WAHA is unofficial WhatsApp Web automation, which is why a dedicated number (keeping your personal number out of it) is recommended; keep the bridge on a trusted LAN.
 
-  **Incoming messages:** with **Forward incoming WhatsApp messages** enabled, the plugin polls WAHA every 2 minutes by default (`poll_interval_seconds`, outbound requests only — no listening port or webhook needed) and broadcasts new direct messages received on the dedicated number to the command channel, e.g. `WA +15551234567 (Alice): Are you back for dinner?` — reply with `Message +15551234567 <text>`. Group chats, status updates, messages older than plugin startup, and your own sent messages are not forwarded; media shows as `[media]`. If the sender's number is hidden by WhatsApp (an `@lid` id that WAHA can't map to a number), only their name is shown.
+  **Incoming messages:** with **Forward incoming WhatsApp messages** enabled, the plugin polls WAHA every 2 minutes by default (`poll_interval_seconds`, outbound requests only — no listening port or webhook needed) and broadcasts every new direct message received on the dedicated number to the command channel, e.g. `WA +15551234567 (Alice): Are you back for dinner?` — reply with `Message +15551234567 <text>`. Group chats, status updates, messages older than plugin startup, and your own sent messages are not forwarded; media shows as `[media]`. If the sender's number is hidden by WhatsApp (an `@lid` id that WAHA can't map to a number), only their name is shown.
 * Associate Meshtastic nodes with other (AIS) vessels based on the `Some node name DE <callsign>` pattern
 
 ## Planned features
